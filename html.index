@@ -1,0 +1,1200 @@
+import React, { useState, useMemo } from "react";
+import {
+  LayoutDashboard, BarChart3, FolderKanban, CheckSquare, Calendar as CalendarIcon,
+  Users, MessageSquare, Settings, Search, Bell, Moon, Sun, Plus, X, Trash2, Menu,
+  ChevronLeft, ChevronRight, TrendingUp, TrendingDown, Clock, MapPin, Activity
+} from "lucide-react";
+import {
+  LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
+  PieChart, Pie, Cell
+} from "recharts";
+
+/* ------------------------------------------------------------------ */
+/*  Farben & Konstanten                                                */
+/* ------------------------------------------------------------------ */
+
+const ACCENT = "#7c3aed";
+const ACCENT_SOFT = "#a78bfa";
+const ACCENT_ALT = "#c026d3";
+
+const TASK_STATES = ["Offen", "In Arbeit", "Review", "Erledigt"];
+const PROJECT_STATES = ["Planung", "In Arbeit", "Review", "Abgeschlossen"];
+
+const STATUS_COLOR = {
+  "Offen": "#a78bfa",
+  "In Arbeit": "#7c3aed",
+  "Review": "#c026d3",
+  "Erledigt": "#22c55e",
+};
+
+const AVATAR_COLORS = [
+  "bg-violet-500", "bg-fuchsia-500", "bg-indigo-500",
+  "bg-purple-500", "bg-sky-500", "bg-rose-500",
+];
+
+const uid = () => Math.random().toString(36).slice(2, 9);
+
+/* ------------------------------------------------------------------ */
+/*  Startdaten – liegen komplett im State und sind editierbar          */
+/* ------------------------------------------------------------------ */
+
+const initialData = {
+  user: { name: "Lena", role: "Administratorin", initials: "LK" },
+  projects: [
+    { id: uid(), name: "Relaunch Onlineshop", client: "Nordlicht GmbH", progress: 72, status: "In Arbeit" },
+    { id: uid(), name: "Website Praxis Wolf", client: "Praxis Wolf", progress: 40, status: "In Arbeit" },
+    { id: uid(), name: "Landingpage Sommerkampagne", client: "Vento Media", progress: 95, status: "Review" },
+    { id: uid(), name: "Portfolio-Seite Studio Halm", client: "Studio Halm", progress: 15, status: "Planung" },
+  ],
+  tasks: [
+    { id: uid(), title: "Wireframes für Startseite", status: "Erledigt" },
+    { id: uid(), title: "Produktfotos freistellen", status: "In Arbeit" },
+    { id: uid(), title: "Kontaktformular anbinden", status: "Offen" },
+    { id: uid(), title: "Ladezeiten optimieren", status: "In Arbeit" },
+    { id: uid(), title: "Texte vom Kunden einpflegen", status: "Review" },
+    { id: uid(), title: "Impressum prüfen", status: "Offen" },
+    { id: uid(), title: "Mobile-Ansicht testen", status: "Erledigt" },
+  ],
+  activities: [
+    { id: uid(), name: "Jonas Reiter", initials: "JR", action: "hat den Entwurf der Startseite hochgeladen", time: "vor 12 Min." },
+    { id: uid(), name: "Mira Cetin", initials: "MC", action: "hat 3 Aufgaben abgeschlossen", time: "vor 1 Std." },
+    { id: uid(), name: "Nordlicht GmbH", initials: "NG", action: "hat das Angebot freigegeben", time: "vor 3 Std." },
+    { id: uid(), name: "Tobias Elm", initials: "TE", action: "hat einen Kommentar im Review hinterlassen", time: "gestern" },
+  ],
+  events: [
+    { id: uid(), title: "Kickoff Praxis Wolf", date: "2026-07-28", time: "10:00", location: "Videocall" },
+    { id: uid(), title: "Abnahme Landingpage", date: "2026-07-30", time: "14:30", location: "Büro Paderborn" },
+    { id: uid(), title: "Redaktionsplan Q3", date: "2026-08-04", time: "09:00", location: "Videocall" },
+  ],
+  series: {
+    Woche: [
+      { label: "Mo", projekte: 2, aufgaben: 8 },
+      { label: "Di", projekte: 3, aufgaben: 12 },
+      { label: "Mi", projekte: 3, aufgaben: 7 },
+      { label: "Do", projekte: 4, aufgaben: 15 },
+      { label: "Fr", projekte: 4, aufgaben: 11 },
+      { label: "Sa", projekte: 2, aufgaben: 4 },
+      { label: "So", projekte: 1, aufgaben: 2 },
+    ],
+    Monat: [
+      { label: "KW 27", projekte: 6, aufgaben: 34 },
+      { label: "KW 28", projekte: 8, aufgaben: 41 },
+      { label: "KW 29", projekte: 7, aufgaben: 28 },
+      { label: "KW 30", projekte: 11, aufgaben: 52 },
+    ],
+  },
+};
+
+/* ------------------------------------------------------------------ */
+/*  Abgeleitete Kennzahlen                                             */
+/* ------------------------------------------------------------------ */
+
+function statsOf(d) {
+  const aktive = d.projects.filter((p) => p.status !== "Abgeschlossen").length;
+  const offen = d.tasks.filter((t) => t.status !== "Erledigt").length;
+  const fortschritt = d.projects.length
+    ? Math.round(d.projects.reduce((s, p) => s + Number(p.progress || 0), 0) / d.projects.length)
+    : 0;
+  return { aktive, offen, fortschritt, termine: d.events.length };
+}
+
+function changePct(current, base) {
+  if (base === 0) return current === 0 ? 0 : 100;
+  return Math.round(((current - base) / base) * 100);
+}
+
+const NAV = [
+  { name: "Dashboard", icon: LayoutDashboard },
+  { name: "Analytics", icon: BarChart3 },
+  { name: "Projekte", icon: FolderKanban },
+  { name: "Aufgaben", icon: CheckSquare },
+  { name: "Kalender", icon: CalendarIcon },
+  { name: "Team", icon: Users },
+  { name: "Nachrichten", icon: MessageSquare },
+  { name: "Einstellungen", icon: Settings },
+];
+
+
+/* ------------------------------------------------------------------ */
+/*  Bausteine (modulweit, damit Eingabefelder den Fokus behalten)      */
+/* ------------------------------------------------------------------ */
+
+function Card({ t, children, className = "" }) {
+  return <div className={`${t.panel} ${t.border} border rounded-2xl shadow-sm ${className}`}>{children}</div>;
+}
+
+function Head({ t, title, sub, action }) {
+  return (
+    <div className="flex items-start justify-between gap-3 px-5 pt-5 pb-3">
+      <div>
+        <h3 className="font-semibold tracking-tight">{title}</h3>
+        {sub && <p className={`text-xs mt-0.5 ${t.muted}`}>{sub}</p>}
+      </div>
+      {action}
+    </div>
+  );
+}
+
+function AddButton({ label, onClick }) {
+  return (
+    <button
+      onClick={onClick}
+      className="inline-flex items-center gap-1 text-xs font-medium text-violet-600 hover:text-violet-700 rounded-lg px-2 py-1 hover:bg-violet-100 focus:outline-none focus:ring-2 focus:ring-violet-500"
+    >
+      <Plus size={14} /> {label}
+    </button>
+  );
+}
+
+function IconButton({ t, onClick, label, children }) {
+  return (
+    <button
+      onClick={onClick}
+      aria-label={label}
+      title={label}
+      className={`relative p-2 rounded-xl ${t.hover} focus:outline-none focus:ring-2 focus:ring-violet-500`}
+    >
+      {children}
+    </button>
+  );
+}
+
+function DeleteButton({ t, onClick, label }) {
+  return (
+    <button
+      onClick={onClick}
+      aria-label={label}
+      title={label}
+      className={`p-1.5 rounded-lg ${t.muted} hover:text-rose-500 ${t.hover} focus:outline-none focus:ring-2 focus:ring-rose-400`}
+    >
+      <Trash2 size={15} />
+    </button>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/*  Hauptkomponente                                                    */
+/* ------------------------------------------------------------------ */
+
+export default function AdminDashboard() {
+  const [dark, setDark] = useState(false);
+  const [data, setData] = useState(initialData);
+  const [baseline] = useState(() => statsOf(initialData));
+  const [view, setView] = useState("Dashboard");
+  const [collapsed, setCollapsed] = useState(false);
+  const [mobileNav, setMobileNav] = useState(false);
+  const [range, setRange] = useState("Woche");
+  const [query, setQuery] = useState("");
+  const [notifOpen, setNotifOpen] = useState(false);
+  const [modal, setModal] = useState(null);
+  const [form, setForm] = useState({});
+  const [error, setError] = useState("");
+
+  /* ---------------- Design-Tokens (Hell / Dunkel) ---------------- */
+  const t = dark
+    ? {
+        app: "bg-slate-950 text-slate-100",
+        panel: "bg-slate-900",
+        panelSoft: "bg-slate-800",
+        border: "border-slate-800",
+        borderSoft: "border-slate-700",
+        muted: "text-slate-400",
+        hover: "hover:bg-slate-800",
+        input: "bg-slate-800 border-slate-700 text-slate-100 placeholder-slate-500",
+        track: "bg-slate-800",
+        grid: "#1e293b",
+        axis: "#64748b",
+        tooltipBg: "#0f172a",
+        tooltipBorder: "#334155",
+      }
+    : {
+        app: "bg-violet-50 text-slate-900",
+        panel: "bg-white",
+        panelSoft: "bg-violet-50",
+        border: "border-slate-200",
+        borderSoft: "border-slate-200",
+        muted: "text-slate-500",
+        hover: "hover:bg-violet-50",
+        input: "bg-white border-slate-200 text-slate-900 placeholder-slate-400",
+        track: "bg-slate-100",
+        grid: "#ede9fe",
+        axis: "#94a3b8",
+        tooltipBg: "#ffffff",
+        tooltipBorder: "#e2e8f0",
+      };
+
+  /* ---------------- Ableitungen ---------------- */
+  const stats = useMemo(() => statsOf(data), [data]);
+
+  const q = query.trim().toLowerCase();
+  const match = (s) => !q || String(s).toLowerCase().includes(q);
+
+  const projects = data.projects.filter((p) => match(p.name) || match(p.client));
+  const tasks = data.tasks.filter((t2) => match(t2.title));
+  const activities = data.activities.filter((a) => match(a.name) || match(a.action));
+  const events = [...data.events]
+    .filter((e) => match(e.title) || match(e.location))
+    .sort((a, b) => a.date.localeCompare(b.date));
+
+  const series = data.series[range];
+
+  const donut = useMemo(
+    () =>
+      TASK_STATES.map((s) => ({
+        name: s,
+        value: data.tasks.filter((x) => x.status === s).length,
+      })).filter((d) => d.value > 0),
+    [data.tasks]
+  );
+  const taskTotal = data.tasks.length;
+
+  const notifications = useMemo(() => {
+    const list = [];
+    data.events.forEach((e) => list.push({ id: e.id, text: `Termin: ${e.title} am ${formatDate(e.date)}` }));
+    data.tasks
+      .filter((x) => x.status === "Review")
+      .forEach((x) => list.push({ id: x.id, text: `Wartet auf Review: ${x.title}` }));
+    return list;
+  }, [data]);
+
+  const cards = [
+    {
+      key: "aktive",
+      title: "Aktive Projekte",
+      value: stats.aktive,
+      change: changePct(stats.aktive, baseline.aktive),
+      spark: series.map((d) => ({ v: d.projekte })),
+      color: ACCENT,
+    },
+    {
+      key: "offen",
+      title: "Offene Aufgaben",
+      value: stats.offen,
+      change: changePct(stats.offen, baseline.offen),
+      spark: series.map((d) => ({ v: d.aufgaben })),
+      color: ACCENT_ALT,
+    },
+    {
+      key: "fortschritt",
+      title: "Ø Fortschritt",
+      value: `${stats.fortschritt} %`,
+      change: changePct(stats.fortschritt, baseline.fortschritt),
+      spark: data.projects.map((p) => ({ v: Number(p.progress) || 0 })),
+      color: ACCENT_SOFT,
+    },
+    {
+      key: "termine",
+      title: "Anstehende Termine",
+      value: stats.termine,
+      change: changePct(stats.termine, baseline.termine),
+      spark: data.events.map((_, i) => ({ v: i + 1 })),
+      color: "#22c55e",
+    },
+  ];
+
+  /* ---------------- Datenoperationen ---------------- */
+  const removeItem = (key, id) =>
+    setData((d) => ({ ...d, [key]: d[key].filter((x) => x.id !== id) }));
+
+  const setProgress = (id, value) =>
+    setData((d) => ({
+      ...d,
+      projects: d.projects.map((p) =>
+        p.id === id ? { ...p, progress: Math.max(0, Math.min(100, Number(value))) } : p
+      ),
+    }));
+
+  const cycleTask = (id) =>
+    setData((d) => ({
+      ...d,
+      tasks: d.tasks.map((x) =>
+        x.id === id
+          ? { ...x, status: TASK_STATES[(TASK_STATES.indexOf(x.status) + 1) % TASK_STATES.length] }
+          : x
+      ),
+    }));
+
+  const setPointValue = (index, field, value) =>
+    setData((d) => {
+      const next = d.series[range].map((p, i) =>
+        i === index ? { ...p, [field]: Math.max(0, Number(value) || 0) } : p
+      );
+      return { ...d, series: { ...d.series, [range]: next } };
+    });
+
+  const openModal = (type) => {
+    setError("");
+    setModal(type);
+    setNotifOpen(false);
+    setForm(
+      type === "projekt"
+        ? { name: "", client: "", progress: 0, status: "Planung" }
+        : type === "aufgabe"
+        ? { title: "", status: "Offen" }
+        : type === "termin"
+        ? { title: "", date: "", time: "", location: "" }
+        : type === "aktivitaet"
+        ? { name: "", action: "", time: "gerade eben" }
+        : { label: "", projekte: 0, aufgaben: 0 }
+    );
+  };
+
+  const save = () => {
+    if (modal === "projekt") {
+      if (!form.name.trim()) return setError("Bitte einen Projektnamen eingeben.");
+      setData((d) => ({
+        ...d,
+        projects: [
+          {
+            id: uid(),
+            name: form.name.trim(),
+            client: form.client.trim() || "Ohne Kunde",
+            progress: Math.max(0, Math.min(100, Number(form.progress) || 0)),
+            status: form.status,
+          },
+          ...d.projects,
+        ],
+      }));
+    } else if (modal === "aufgabe") {
+      if (!form.title.trim()) return setError("Bitte einen Aufgabentitel eingeben.");
+      setData((d) => ({
+        ...d,
+        tasks: [{ id: uid(), title: form.title.trim(), status: form.status }, ...d.tasks],
+      }));
+    } else if (modal === "termin") {
+      if (!form.title.trim()) return setError("Bitte einen Titel eingeben.");
+      if (!form.date) return setError("Bitte ein Datum wählen.");
+      setData((d) => ({
+        ...d,
+        events: [
+          {
+            id: uid(),
+            title: form.title.trim(),
+            date: form.date,
+            time: form.time || "ganztägig",
+            location: form.location.trim() || "Ort offen",
+          },
+          ...d.events,
+        ],
+      }));
+    } else if (modal === "aktivitaet") {
+      if (!form.name.trim() || !form.action.trim())
+        return setError("Bitte Name und Aktivität ausfüllen.");
+      const parts = form.name.trim().split(" ");
+      const initials = (parts[0][0] + (parts[1]?.[0] || "")).toUpperCase();
+      setData((d) => ({
+        ...d,
+        activities: [
+          { id: uid(), name: form.name.trim(), initials, action: form.action.trim(), time: form.time || "gerade eben" },
+          ...d.activities,
+        ],
+      }));
+    } else if (modal === "datenpunkt") {
+      if (!form.label.trim()) return setError("Bitte eine Beschriftung eingeben (z. B. „Mo“ oder „KW 31“).");
+      setData((d) => ({
+        ...d,
+        series: {
+          ...d.series,
+          [range]: [
+            ...d.series[range],
+            {
+              label: form.label.trim(),
+              projekte: Math.max(0, Number(form.projekte) || 0),
+              aufgaben: Math.max(0, Number(form.aufgaben) || 0),
+            },
+          ],
+        },
+      }));
+    }
+    setModal(null);
+  };
+
+  const tooltipStyle = {
+    backgroundColor: t.tooltipBg,
+    border: `1px solid ${t.tooltipBorder}`,
+    borderRadius: 12,
+    fontSize: 12,
+    color: dark ? "#e2e8f0" : "#0f172a",
+  };
+
+  /* ---------------- Widgets ---------------- */
+
+  const StatCards = () => (
+    <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+      {cards.map((c) => {
+        const up = c.change >= 0;
+        return (
+          <Card t={t} key={c.key} className="p-5">
+            <p className={`text-sm ${t.muted}`}>{c.title}</p>
+            <div className="flex items-end justify-between gap-3 mt-2">
+              <div>
+                <p className="text-3xl font-semibold tracking-tight">{c.value}</p>
+                <span
+                  className={`inline-flex items-center gap-1 mt-2 text-xs font-medium ${
+                    up ? "text-emerald-500" : "text-rose-500"
+                  }`}
+                >
+                  {up ? <TrendingUp size={13} /> : <TrendingDown size={13} />}
+                  {up ? "+" : ""}
+                  {c.change} %
+                  <span className={`font-normal ${t.muted}`}>seit Start</span>
+                </span>
+              </div>
+              <div className="w-24 h-12">
+                {c.spark.length > 1 ? (
+                  <ResponsiveContainer width="100%" height="100%">
+                    <LineChart data={c.spark} margin={{ top: 4, bottom: 4, left: 0, right: 0 }}>
+                      <Line type="monotone" dataKey="v" stroke={c.color} strokeWidth={2} dot={false} />
+                    </LineChart>
+                  </ResponsiveContainer>
+                ) : null}
+              </div>
+            </div>
+          </Card>
+        );
+      })}
+    </div>
+  );
+
+  const LineWidget = () => (
+    <Card t={t} className="p-0">
+      <div className="flex flex-wrap items-start justify-between gap-3 px-5 pt-5 pb-2">
+        <div>
+          <h3 className="font-semibold tracking-tight">Projektübersicht</h3>
+          <p className={`text-xs mt-0.5 ${t.muted}`}>Neue Projekte und erledigte Aufgaben im Verlauf</p>
+        </div>
+        <div className="flex items-center gap-2">
+          <div className={`flex rounded-xl p-1 ${t.panelSoft}`}>
+            {["Woche", "Monat"].map((r) => (
+              <button
+                key={r}
+                onClick={() => setRange(r)}
+                className={`px-3 py-1 text-xs font-medium rounded-lg focus:outline-none focus:ring-2 focus:ring-violet-500 ${
+                  range === r ? "bg-violet-600 text-white shadow-sm" : t.muted
+                }`}
+              >
+                {r}
+              </button>
+            ))}
+          </div>
+          <AddButton label="Datenpunkt" onClick={() => openModal("datenpunkt")} />
+        </div>
+      </div>
+
+      <div className="h-72 px-2 pb-2">
+        <ResponsiveContainer width="100%" height="100%">
+          <LineChart data={series} margin={{ top: 10, right: 16, left: -12, bottom: 0 }}>
+            <CartesianGrid strokeDasharray="3 3" stroke={t.grid} vertical={false} />
+            <XAxis dataKey="label" stroke={t.axis} fontSize={12} tickLine={false} axisLine={false} />
+            <YAxis stroke={t.axis} fontSize={12} tickLine={false} axisLine={false} />
+            <Tooltip contentStyle={tooltipStyle} />
+            <Line
+              type="monotone" dataKey="projekte" name="Neue Projekte"
+              stroke={ACCENT} strokeWidth={3}
+              dot={{ r: 3, fill: ACCENT }} activeDot={{ r: 6 }}
+            />
+            <Line
+              type="monotone" dataKey="aufgaben" name="Erledigte Aufgaben"
+              stroke={ACCENT_ALT} strokeWidth={3} strokeDasharray="5 4"
+              dot={{ r: 3, fill: ACCENT_ALT }} activeDot={{ r: 6 }}
+            />
+          </LineChart>
+        </ResponsiveContainer>
+      </div>
+
+      <div className={`flex flex-wrap items-center gap-4 px-5 pb-4 text-xs ${t.muted}`}>
+        <span className="inline-flex items-center gap-2">
+          <span className="w-3 h-1.5 rounded-full bg-violet-600" /> Neue Projekte
+        </span>
+        <span className="inline-flex items-center gap-2">
+          <span className="w-3 h-1.5 rounded-full bg-fuchsia-600" /> Erledigte Aufgaben
+        </span>
+      </div>
+
+      {/* Werte direkt anpassen */}
+      <div className={`border-t ${t.border} px-5 py-4`}>
+        <p className={`text-xs mb-3 ${t.muted}`}>Werte anpassen ({range})</p>
+        <div className="flex gap-3 overflow-x-auto pb-1">
+          {series.map((p, i) => (
+            <div key={p.label + i} className={`shrink-0 rounded-xl p-3 ${t.panelSoft}`}>
+              <p className="text-xs font-medium mb-2">{p.label}</p>
+              <div className="flex items-center gap-2">
+                <input
+                  type="number" min="0" value={p.projekte}
+                  onChange={(e) => setPointValue(i, "projekte", e.target.value)}
+                  className={`w-16 rounded-lg border px-2 py-1 text-xs ${t.input} focus:outline-none focus:ring-2 focus:ring-violet-500`}
+                />
+                <input
+                  type="number" min="0" value={p.aufgaben}
+                  onChange={(e) => setPointValue(i, "aufgaben", e.target.value)}
+                  className={`w-16 rounded-lg border px-2 py-1 text-xs ${t.input} focus:outline-none focus:ring-2 focus:ring-violet-500`}
+                />
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+    </Card>
+  );
+
+  const DonutWidget = () => (
+    <Card t={t}>
+      <Head t={t}
+        title="Aufgaben nach Status"
+        sub={`${taskTotal} Aufgaben insgesamt`}
+        action={<AddButton label="Aufgabe" onClick={() => openModal("aufgabe")} />}
+      />
+      <div className="h-56">
+        {donut.length ? (
+          <ResponsiveContainer width="100%" height="100%">
+            <PieChart>
+              <Pie
+                data={donut} dataKey="value" nameKey="name"
+                innerRadius={58} outerRadius={84} paddingAngle={3} stroke="none"
+              >
+                {donut.map((d) => (
+                  <Cell key={d.name} fill={STATUS_COLOR[d.name]} />
+                ))}
+              </Pie>
+              <Tooltip contentStyle={tooltipStyle} />
+            </PieChart>
+          </ResponsiveContainer>
+        ) : (
+          <div className={`h-full grid place-items-center text-sm ${t.muted}`}>
+            Noch keine Aufgaben angelegt.
+          </div>
+        )}
+      </div>
+
+      <div className="px-5 pb-4 grid grid-cols-2 gap-2">
+        {TASK_STATES.map((s) => {
+          const n = data.tasks.filter((x) => x.status === s).length;
+          const pct = taskTotal ? Math.round((n / taskTotal) * 100) : 0;
+          return (
+            <div key={s} className="flex items-center gap-2 text-xs">
+              <span
+                className="w-2.5 h-2.5 rounded-full shrink-0"
+                style={{ backgroundColor: STATUS_COLOR[s] }}
+              />
+              <span className="truncate">{s}</span>
+              <span className={`ml-auto tabular-nums ${t.muted}`}>{n} · {pct} %</span>
+            </div>
+          );
+        })}
+      </div>
+
+      <div className={`border-t ${t.border} max-h-52 overflow-y-auto`}>
+        {tasks.length === 0 ? (
+          <p className={`text-sm ${t.muted} px-5 py-4`}>
+            {q ? "Keine Aufgabe passt zur Suche." : "Leg deine erste Aufgabe an."}
+          </p>
+        ) : (
+          tasks.map((x) => (
+            <div key={x.id} className={`flex items-center gap-3 px-5 py-2.5 border-b last:border-b-0 ${t.border}`}>
+              <button
+                onClick={() => cycleTask(x.id)}
+                title="Status wechseln"
+                className="text-xs font-medium px-2 py-1 rounded-lg shrink-0 focus:outline-none focus:ring-2 focus:ring-violet-500"
+                style={{ backgroundColor: STATUS_COLOR[x.status] + "22", color: STATUS_COLOR[x.status] }}
+              >
+                {x.status}
+              </button>
+              <span className={`text-sm truncate ${x.status === "Erledigt" ? t.muted : ""}`}>{x.title}</span>
+              <span className="ml-auto">
+                <DeleteButton t={t} onClick={() => removeItem("tasks", x.id)} label={`Aufgabe „${x.title}“ löschen`} />
+              </span>
+            </div>
+          ))
+        )}
+      </div>
+    </Card>
+  );
+
+  const ProjectsWidget = () => (
+    <Card t={t}>
+      <Head t={t}
+        title="Letzte Projekte"
+        sub="Fortschritt per Regler anpassen"
+        action={<AddButton label="Projekt" onClick={() => openModal("projekt")} />}
+      />
+      <div className="px-5 pb-5 space-y-4">
+        {projects.length === 0 ? (
+          <p className={`text-sm ${t.muted}`}>
+            {q ? "Kein Projekt passt zur Suche." : "Noch keine Projekte. Leg das erste an."}
+          </p>
+        ) : (
+          projects.map((p) => (
+            <div key={p.id}>
+              <div className="flex items-center gap-2">
+                <div className="min-w-0">
+                  <p className="text-sm font-medium truncate">{p.name}</p>
+                  <p className={`text-xs ${t.muted} truncate`}>{p.client} · {p.status}</p>
+                </div>
+                <span className="ml-auto text-sm font-semibold tabular-nums">{p.progress} %</span>
+                <DeleteButton t={t} onClick={() => removeItem("projects", p.id)} label={`Projekt „${p.name}“ löschen`} />
+              </div>
+              <div className={`mt-2 h-2 rounded-full ${t.track} overflow-hidden`}>
+                <div
+                  className="h-full rounded-full bg-gradient-to-r from-violet-600 to-fuchsia-500"
+                  style={{ width: `${p.progress}%` }}
+                />
+              </div>
+              <input
+                type="range" min="0" max="100" value={p.progress}
+                onChange={(e) => setProgress(p.id, e.target.value)}
+                aria-label={`Fortschritt von ${p.name}`}
+                className="w-full mt-2 accent-violet-600"
+              />
+            </div>
+          ))
+        )}
+      </div>
+    </Card>
+  );
+
+  const ActivityWidget = () => (
+    <Card t={t}>
+      <Head t={t}
+        title="Team-Aktivität"
+        sub="Was zuletzt passiert ist"
+        action={<AddButton label="Eintrag" onClick={() => openModal("aktivitaet")} />}
+      />
+      <div className="px-5 pb-5 space-y-4">
+        {activities.length === 0 ? (
+          <p className={`text-sm ${t.muted}`}>
+            {q ? "Keine Aktivität passt zur Suche." : "Noch keine Aktivitäten."}
+          </p>
+        ) : (
+          activities.map((a, i) => (
+            <div key={a.id} className="flex items-start gap-3">
+              <span
+                className={`w-9 h-9 rounded-full grid place-items-center text-xs font-semibold text-white shrink-0 ${
+                  AVATAR_COLORS[i % AVATAR_COLORS.length]
+                }`}
+              >
+                {a.initials}
+              </span>
+              <div className="min-w-0">
+                <p className="text-sm leading-snug">
+                  <span className="font-medium">{a.name}</span>{" "}
+                  <span className={t.muted}>{a.action}</span>
+                </p>
+                <p className={`text-xs mt-0.5 ${t.muted}`}>{a.time}</p>
+              </div>
+              <span className="ml-auto">
+                <DeleteButton t={t} onClick={() => removeItem("activities", a.id)} label="Eintrag löschen" />
+              </span>
+            </div>
+          ))
+        )}
+      </div>
+    </Card>
+  );
+
+  const EventsWidget = () => (
+    <Card t={t}>
+      <Head t={t}
+        title="Anstehende Termine"
+        sub="Nach Datum sortiert"
+        action={<AddButton label="Termin" onClick={() => openModal("termin")} />}
+      />
+      <div className="px-5 pb-5 space-y-3">
+        {events.length === 0 ? (
+          <p className={`text-sm ${t.muted}`}>
+            {q ? "Kein Termin passt zur Suche." : "Keine Termine geplant."}
+          </p>
+        ) : (
+          events.map((e) => {
+            const d = new Date(`${e.date}T00:00:00`);
+            const valid = !isNaN(d);
+            return (
+              <div key={e.id} className={`flex items-center gap-3 rounded-xl p-3 ${t.panelSoft}`}>
+                <div className="w-12 h-12 rounded-xl bg-violet-600 text-white grid place-items-center shrink-0">
+                  <span className="text-base font-semibold leading-none">
+                    {valid ? d.getDate() : "–"}
+                  </span>
+                  <span className="text-xs uppercase leading-none mt-0.5">
+                    {valid ? d.toLocaleDateString("de-DE", { month: "short" }) : ""}
+                  </span>
+                </div>
+                <div className="min-w-0">
+                  <p className="text-sm font-medium truncate">{e.title}</p>
+                  <p className={`text-xs mt-0.5 flex items-center gap-3 ${t.muted}`}>
+                    <span className="inline-flex items-center gap-1"><Clock size={12} />{e.time}</span>
+                    <span className="inline-flex items-center gap-1 truncate"><MapPin size={12} />{e.location}</span>
+                  </p>
+                </div>
+                <span className="ml-auto">
+                  <DeleteButton t={t} onClick={() => removeItem("events", e.id)} label={`Termin „${e.title}“ löschen`} />
+                </span>
+              </div>
+            );
+          })
+        )}
+      </div>
+    </Card>
+  );
+
+  /* ---------------- Ansichten ---------------- */
+
+  const renderView = () => {
+    switch (view) {
+      case "Analytics":
+        return (
+          <div className="space-y-4">
+            {StatCards()}
+            <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
+              <div className="xl:col-span-2">{LineWidget()}</div>
+              {DonutWidget()}
+            </div>
+          </div>
+        );
+      case "Projekte":
+        return <div className="max-w-3xl">{ProjectsWidget()}</div>;
+      case "Aufgaben":
+        return <div className="max-w-3xl">{DonutWidget()}</div>;
+      case "Kalender":
+        return <div className="max-w-3xl">{EventsWidget()}</div>;
+      case "Team":
+        return <div className="max-w-3xl">{ActivityWidget()}</div>;
+      case "Nachrichten":
+        return (
+          <Card t={t} className="p-10 text-center max-w-xl">
+            <MessageSquare className="mx-auto text-violet-500" size={28} />
+            <h3 className="font-semibold mt-3">Kein Postfach verbunden</h3>
+            <p className={`text-sm mt-1 ${t.muted}`}>
+              Diese Ansicht zeigt Nachrichten, sobald ein Postfach angebunden ist. Team-Ereignisse
+              findest du so lange unter „Team“.
+            </p>
+            <button
+              onClick={() => setView("Team")}
+              className="mt-4 px-4 py-2 rounded-xl bg-violet-600 text-white text-sm font-medium hover:bg-violet-700 focus:outline-none focus:ring-2 focus:ring-violet-500"
+            >
+              Zur Team-Aktivität
+            </button>
+          </Card>
+        );
+      case "Einstellungen":
+        return (
+          <Card t={t} className="p-6 max-w-xl space-y-5">
+            <div>
+              <label className="text-sm font-medium">Angezeigter Name</label>
+              <p className={`text-xs mb-2 ${t.muted}`}>Erscheint in der Begrüßung und im Profil.</p>
+              <input
+                value={data.user.name}
+                onChange={(e) =>
+                  setData((d) => ({
+                    ...d,
+                    user: {
+                      ...d.user,
+                      name: e.target.value,
+                      initials: (e.target.value.trim()[0] || "?").toUpperCase() + (d.user.initials[1] || ""),
+                    },
+                  }))
+                }
+                className={`w-full rounded-xl border px-3 py-2 text-sm ${t.input} focus:outline-none focus:ring-2 focus:ring-violet-500`}
+              />
+            </div>
+            <div className="flex items-center justify-between">
+              <div>
+                <p className="text-sm font-medium">Dunkles Design</p>
+                <p className={`text-xs ${t.muted}`}>Gilt für das gesamte Dashboard.</p>
+              </div>
+              <button
+                onClick={() => setDark((v) => !v)}
+                className={`px-4 py-2 rounded-xl text-sm font-medium ${
+                  dark ? "bg-violet-600 text-white" : `${t.panelSoft} ${t.muted}`
+                } focus:outline-none focus:ring-2 focus:ring-violet-500`}
+              >
+                {dark ? "An" : "Aus"}
+              </button>
+            </div>
+            <div className={`border-t pt-5 ${t.border}`}>
+              <p className="text-sm font-medium">Daten zurücksetzen</p>
+              <p className={`text-xs mb-3 ${t.muted}`}>
+                Stellt die Beispieldaten wieder her. Alle eigenen Einträge gehen verloren.
+              </p>
+              <button
+                onClick={() => setData(initialData)}
+                className="px-4 py-2 rounded-xl border border-rose-300 text-rose-500 text-sm font-medium hover:bg-rose-50 focus:outline-none focus:ring-2 focus:ring-rose-400"
+              >
+                Beispieldaten wiederherstellen
+              </button>
+            </div>
+          </Card>
+        );
+      default:
+        return (
+          <div className="space-y-4">
+            {StatCards()}
+            <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
+              <div className="xl:col-span-2">{LineWidget()}</div>
+              {DonutWidget()}
+            </div>
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+              {ProjectsWidget()}
+              {ActivityWidget()}
+              {EventsWidget()}
+            </div>
+          </div>
+        );
+    }
+  };
+
+  /* ---------------- Navigation ---------------- */
+
+  const NavList = (showLabels) => (
+    <nav className="flex-1 px-3 space-y-1">
+      {NAV.map((item) => {
+        const Icon = item.icon;
+        const active = view === item.name;
+        return (
+          <button
+            key={item.name}
+            onClick={() => { setView(item.name); setMobileNav(false); }}
+            title={item.name}
+            className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium focus:outline-none focus:ring-2 focus:ring-violet-500 ${
+              active
+                ? "bg-violet-600 text-white shadow-sm"
+                : `${t.muted} ${t.hover}`
+            } ${showLabels ? "" : "justify-center"}`}
+          >
+            <Icon size={18} className="shrink-0" />
+            {showLabels && <span className="truncate">{item.name}</span>}
+          </button>
+        );
+      })}
+    </nav>
+  );
+
+  const Profile = (showLabels) => (
+    <div className={`border-t ${t.border} p-3`}>
+      <div className={`flex items-center gap-3 rounded-xl p-2 ${t.panelSoft}`}>
+        <span className="w-9 h-9 rounded-full bg-gradient-to-br from-violet-600 to-fuchsia-500 text-white grid place-items-center text-xs font-semibold shrink-0">
+          {data.user.initials}
+        </span>
+        {showLabels && (
+          <div className="min-w-0">
+            <p className="text-sm font-medium truncate">{data.user.name}</p>
+            <p className={`text-xs truncate ${t.muted}`}>{data.user.role}</p>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+
+  const Logo = (showLabels) => (
+    <div className="flex items-center gap-3 px-5 py-5">
+      <span className="w-9 h-9 rounded-xl bg-gradient-to-br from-violet-600 to-fuchsia-500 grid place-items-center shrink-0">
+        <Activity size={18} className="text-white" />
+      </span>
+      {showLabels && <span className="font-semibold tracking-tight">Studio Panel</span>}
+    </div>
+  );
+
+  const hour = new Date().getHours();
+  const greeting = hour < 11 ? "Guten Morgen" : hour < 18 ? "Guten Tag" : "Guten Abend";
+
+  /* ---------------- Layout ---------------- */
+
+  return (
+    <div className={`${t.app} min-h-screen w-full flex`}>
+      {/* Sidebar Desktop */}
+      <aside
+        className={`hidden lg:flex flex-col ${t.panel} border-r ${t.border} ${
+          collapsed ? "w-20" : "w-64"
+        } shrink-0`}
+      >
+        {Logo(!collapsed)}
+        {NavList(!collapsed)}
+        <div className="px-3 pb-2">
+          <button
+            onClick={() => setCollapsed((v) => !v)}
+            className={`w-full flex items-center justify-center gap-2 px-3 py-2 rounded-xl text-xs font-medium ${t.muted} ${t.hover} focus:outline-none focus:ring-2 focus:ring-violet-500`}
+          >
+            {collapsed ? <ChevronRight size={16} /> : <><ChevronLeft size={16} /> Einklappen</>}
+          </button>
+        </div>
+        {Profile(!collapsed)}
+      </aside>
+
+      {/* Sidebar Mobile */}
+      {mobileNav && (
+        <div className="lg:hidden fixed inset-0 z-40 flex">
+          <div className="absolute inset-0 bg-slate-900 opacity-50" onClick={() => setMobileNav(false)} />
+          <aside className={`relative ${t.panel} w-64 flex flex-col shadow-lg`}>
+            <div className="flex items-center justify-between pr-3">
+              {Logo(true)}
+              <IconButton t={t} onClick={() => setMobileNav(false)} label="Menü schließen">
+                <X size={18} />
+              </IconButton>
+            </div>
+            {NavList(true)}
+            {Profile(true)}
+          </aside>
+        </div>
+      )}
+
+      {/* Hauptbereich */}
+      <div className="flex-1 min-w-0 flex flex-col">
+        {/* Header */}
+        <header className={`${t.panel} border-b ${t.border} px-4 sm:px-6 py-3 flex items-center gap-3 sticky top-0 z-30`}>
+          <button
+            onClick={() => setMobileNav(true)}
+            aria-label="Menü öffnen"
+            className={`lg:hidden p-2 rounded-xl ${t.hover} focus:outline-none focus:ring-2 focus:ring-violet-500`}
+          >
+            <Menu size={20} />
+          </button>
+
+          <div className="relative flex-1 max-w-md">
+            <Search size={16} className={`absolute left-3 top-2.5 ${t.muted}`} />
+            <input
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Projekte, Aufgaben, Termine durchsuchen"
+              className={`w-full rounded-xl border pl-9 pr-8 py-2 text-sm ${t.input} focus:outline-none focus:ring-2 focus:ring-violet-500`}
+            />
+            {query && (
+              <button
+                onClick={() => setQuery("")}
+                aria-label="Suche leeren"
+                className={`absolute right-2 top-2 p-0.5 rounded-lg ${t.muted} ${t.hover}`}
+              >
+                <X size={16} />
+              </button>
+            )}
+          </div>
+
+          <div className="ml-auto flex items-center gap-1">
+            <div className="relative">
+              <IconButton t={t} onClick={() => setNotifOpen((v) => !v)} label="Benachrichtigungen">
+                <Bell size={18} />
+                {notifications.length > 0 && (
+                  <span className="absolute top-1 right-1 min-w-4 h-4 px-1 rounded-full bg-fuchsia-600 text-white text-xs font-medium grid place-items-center">
+                    {notifications.length}
+                  </span>
+                )}
+              </IconButton>
+              {notifOpen && (
+                <div className={`absolute right-0 mt-2 w-72 rounded-2xl border ${t.border} ${t.panel} shadow-lg overflow-hidden`}>
+                  <p className={`px-4 py-3 text-xs font-semibold border-b ${t.border}`}>Benachrichtigungen</p>
+                  {notifications.length === 0 ? (
+                    <p className={`px-4 py-4 text-sm ${t.muted}`}>Nichts Neues.</p>
+                  ) : (
+                    <div className="max-h-64 overflow-y-auto">
+                      {notifications.map((n) => (
+                        <p key={n.id} className={`px-4 py-3 text-sm border-b last:border-b-0 ${t.border}`}>
+                          {n.text}
+                        </p>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+
+            <IconButton t={t} onClick={() => setDark((v) => !v)} label={dark ? "Helles Design" : "Dunkles Design"}>
+              {dark ? <Sun size={18} /> : <Moon size={18} />}
+            </IconButton>
+
+            <button
+              onClick={() => openModal("projekt")}
+              className="ml-1 inline-flex items-center gap-2 px-3 sm:px-4 py-2 rounded-xl bg-violet-600 text-white text-sm font-medium shadow-sm hover:bg-violet-700 focus:outline-none focus:ring-2 focus:ring-violet-500"
+            >
+              <Plus size={16} />
+              <span className="hidden sm:inline">Neues Projekt</span>
+            </button>
+          </div>
+        </header>
+
+        {/* Inhalt */}
+        <main className="p-4 sm:p-6 space-y-5" onClick={() => notifOpen && setNotifOpen(false)}>
+          <div className="flex flex-wrap items-end justify-between gap-3">
+            <div>
+              <h1 className="text-2xl font-semibold tracking-tight">
+                {greeting}, {data.user.name}
+              </h1>
+              <p className={`text-sm mt-1 ${t.muted}`}>
+                {view === "Dashboard"
+                  ? `${stats.aktive} aktive Projekte und ${stats.offen} offene Aufgaben warten auf dich.`
+                  : `Ansicht: ${view}`}
+              </p>
+            </div>
+            {q && (
+              <span className={`text-xs ${t.muted}`}>
+                Filter aktiv: „{query}“
+              </span>
+            )}
+          </div>
+
+          {renderView()}
+        </main>
+      </div>
+
+      {/* Modal */}
+      {modal && (
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4">
+          <div className="absolute inset-0 bg-slate-900 opacity-50" onClick={() => setModal(null)} />
+          <div className={`relative w-full sm:max-w-md ${t.panel} rounded-t-2xl sm:rounded-2xl shadow-lg border ${t.border}`}>
+            <div className={`flex items-center justify-between px-5 py-4 border-b ${t.border}`}>
+              <h3 className="font-semibold">
+                {{
+                  projekt: "Neues Projekt",
+                  aufgabe: "Neue Aufgabe",
+                  termin: "Neuer Termin",
+                  aktivitaet: "Neue Aktivität",
+                  datenpunkt: `Neuer Datenpunkt (${range})`,
+                }[modal]}
+              </h3>
+              <IconButton t={t} onClick={() => setModal(null)} label="Schließen">
+                <X size={18} />
+              </IconButton>
+            </div>
+
+            <div className="px-5 py-4 space-y-3">
+              {modal === "projekt" && (
+                <>
+                  <Field label="Projektname" t={t}>
+                    <input autoFocus value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })}
+                      placeholder="z. B. Relaunch Onlineshop"
+                      className={inputCls(t)} />
+                  </Field>
+                  <Field label="Kunde" t={t}>
+                    <input value={form.client} onChange={(e) => setForm({ ...form, client: e.target.value })}
+                      placeholder="z. B. Nordlicht GmbH" className={inputCls(t)} />
+                  </Field>
+                  <div className="grid grid-cols-2 gap-3">
+                    <Field label="Fortschritt (%)" t={t}>
+                      <input type="number" min="0" max="100" value={form.progress}
+                        onChange={(e) => setForm({ ...form, progress: e.target.value })} className={inputCls(t)} />
+                    </Field>
+                    <Field label="Status" t={t}>
+                      <select value={form.status} onChange={(e) => setForm({ ...form, status: e.target.value })}
+                        className={inputCls(t)}>
+                        {PROJECT_STATES.map((s) => <option key={s}>{s}</option>)}
+                      </select>
+                    </Field>
+                  </div>
+                </>
+              )}
+
+              {modal === "aufgabe" && (
+                <>
+                  <Field label="Aufgabe" t={t}>
+                    <input autoFocus value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })}
+                      placeholder="z. B. Kontaktformular anbinden" className={inputCls(t)} />
+                  </Field>
+                  <Field label="Status" t={t}>
+                    <select value={form.status} onChange={(e) => setForm({ ...form, status: e.target.value })}
+                      className={inputCls(t)}>
+                      {TASK_STATES.map((s) => <option key={s}>{s}</option>)}
+                    </select>
+                  </Field>
+                </>
+              )}
+
+              {modal === "termin" && (
+                <>
+                  <Field label="Titel" t={t}>
+                    <input autoFocus value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })}
+                      placeholder="z. B. Abnahme Landingpage" className={inputCls(t)} />
+                  </Field>
+                  <div className="grid grid-cols-2 gap-3">
+                    <Field label="Datum" t={t}>
+                      <input type="date" value={form.date} onChange={(e) => setForm({ ...form, date: e.target.value })}
+                        className={inputCls(t)} />
+                    </Field>
+                    <Field label="Uhrzeit" t={t}>
+                      <input type="time" value={form.time} onChange={(e) => setForm({ ...form, time: e.target.value })}
+                        className={inputCls(t)} />
+                    </Field>
+                  </div>
+                  <Field label="Ort" t={t}>
+                    <input value={form.location} onChange={(e) => setForm({ ...form, location: e.target.value })}
+                      placeholder="z. B. Videocall" className={inputCls(t)} />
+                  </Field>
+                </>
+              )}
+
+              {modal === "aktivitaet" && (
+                <>
+                  <Field label="Name" t={t}>
+                    <input autoFocus value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })}
+                      placeholder="z. B. Mira Cetin" className={inputCls(t)} />
+                  </Field>
+                  <Field label="Was ist passiert?" t={t}>
+                    <input value={form.action} onChange={(e) => setForm({ ...form, action: e.target.value })}
+                      placeholder="z. B. hat den Entwurf hochgeladen" className={inputCls(t)} />
+                  </Field>
+                  <Field label="Zeitangabe" t={t}>
+                    <input value={form.time} onChange={(e) => setForm({ ...form, time: e.target.value })}
+                      placeholder="z. B. vor 10 Min." className={inputCls(t)} />
+                  </Field>
+                </>
+              )}
+
+              {modal === "datenpunkt" && (
+                <>
+                  <Field label="Beschriftung" t={t}>
+                    <input autoFocus value={form.label} onChange={(e) => setForm({ ...form, label: e.target.value })}
+                      placeholder={range === "Woche" ? "z. B. Mo" : "z. B. KW 31"} className={inputCls(t)} />
+                  </Field>
+                  <div className="grid grid-cols-2 gap-3">
+                    <Field label="Neue Projekte" t={t}>
+                      <input type="number" min="0" value={form.projekte}
+                        onChange={(e) => setForm({ ...form, projekte: e.target.value })} className={inputCls(t)} />
+                    </Field>
+                    <Field label="Erledigte Aufgaben" t={t}>
+                      <input type="number" min="0" value={form.aufgaben}
+                        onChange={(e) => setForm({ ...form, aufgaben: e.target.value })} className={inputCls(t)} />
+                    </Field>
+                  </div>
+                </>
+              )}
+
+              {error && <p className="text-sm text-rose-500">{error}</p>}
+            </div>
+
+            <div className={`flex justify-end gap-2 px-5 py-4 border-t ${t.border}`}>
+              <button
+                onClick={() => setModal(null)}
+                className={`px-4 py-2 rounded-xl text-sm font-medium ${t.muted} ${t.hover} focus:outline-none focus:ring-2 focus:ring-violet-500`}
+              >
+                Abbrechen
+              </button>
+              <button
+                onClick={save}
+                className="px-4 py-2 rounded-xl bg-violet-600 text-white text-sm font-medium hover:bg-violet-700 focus:outline-none focus:ring-2 focus:ring-violet-500"
+              >
+                Speichern
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/*  Hilfskomponenten                                                   */
+/* ------------------------------------------------------------------ */
+
+function inputCls(t) {
+  return `w-full rounded-xl border px-3 py-2 text-sm ${t.input} focus:outline-none focus:ring-2 focus:ring-violet-500`;
+}
+
+function Field({ label, children, t }) {
+  return (
+    <label className="block">
+      <span className={`block text-xs font-medium mb-1 ${t.muted}`}>{label}</span>
+      {children}
+    </label>
+  );
+}
+
+function formatDate(iso) {
+  const d = new Date(`${iso}T00:00:00`);
+  return isNaN(d) ? iso : d.toLocaleDateString("de-DE", { day: "2-digit", month: "short" });
+}
